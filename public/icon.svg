@@ -1,0 +1,22 @@
+<svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Rounded Navy Background (like the App icon in the brand sheet) -->
+  <rect width="120" height="120" rx="30" fill="#0f223d" />
+  
+  <!-- Bridge Arch -->
+  <path
+    d="M24 74C28 50 44 38 60 38C76 38 92 50 96 74"
+    stroke="#FFFFFF"
+    stroke-width="5.5"
+    stroke-linecap="round"
+  />
+  <!-- Vertical Cables -->
+  <path d="M38 74V54" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" />
+  <path d="M60 74V42" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" />
+  <path d="M82 74V54" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" />
+  
+  <!-- Orange Base Deck -->
+  <path d="M16 75H104" stroke="#ea580c" stroke-width="7.5" stroke-linecap="round" />
+  
+  <!-- Orange Peak Node -->
+  <circle cx="60" cy="38" r="5.5" fill="#ea580c" />
+</svg>

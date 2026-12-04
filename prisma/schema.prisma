@@ -1,0 +1,294 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// --------------------------------------------------------------------------
+// 1. Users & Authentication (RBAC)
+// --------------------------------------------------------------------------
+model User {
+  id             String          @id @default(cuid())
+  phone          String          @unique
+  phoneVerified  Boolean         @default(false)
+  fullName       String?
+  email          String?         @unique
+  role           String          @default("CUSTOMER") // "CUSTOMER", "OPERATOR", "ADMIN"
+  isActive       Boolean         @default(true)
+  language       String          @default("en") // "en", "mr", "hi"
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  customerOrders Order[]         @relation("CustomerOrders")
+  assignedOrders Order[]         @relation("AssignedStaffOrders")
+  auditLogs      AuditLog[]
+  chatMessages   ChatMessage[]
+  printAgents    PrintAgentDevice[]
+  notifications  Notification[]
+
+  @@index([phone])
+  @@index([role])
+}
+
+model OtpVerification {
+  id        String   @id @default(cuid())
+  phone     String
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
+
+// --------------------------------------------------------------------------
+// 2. Dynamic Service Catalog
+// --------------------------------------------------------------------------
+model ServiceCategory {
+  id           String        @id @default(cuid())
+  name         String        // e.g. "Certificates & Affidavits", "Identity Cards", "Tax & Business"
+  slug         String        @unique
+  description  String?
+  icon         String?       // Lucide icon name, e.g. "FileCheck", "IdCard", "Receipt"
+  displayOrder Int           @default(0)
+  isActive     Boolean       @default(true)
+  services     ServiceItem[]
+}
+
+model ServiceItem {
+  id               String          @id @default(cuid())
+  categoryId       String
+  category         ServiceCategory @relation(fields: [categoryId], references: [id])
+  title            String          // e.g. "Income Certificate (Tahsil)"
+  slug             String          @unique
+  serviceType      String          @default("GOVERNMENT_SERVICE") // "GOVERNMENT_SERVICE", "PRINT_XEROX", "OTHER_SERVICE"
+  description      String
+  officialFee      Float           @default(0.0)
+  cafeCharge       Float           @default(50.0)
+  estimatedDays    Int             @default(3)
+  requiredDocsList String          // JSON string array e.g. ["Ration Card", "Income Proof", "Aadhaar Card"]
+  formSchema       String          // JSON string of dynamic form fields: labels, validation, input types
+  instructions     String?
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  orders           Order[]
+
+  @@index([categoryId])
+  @@index([slug])
+}
+
+// --------------------------------------------------------------------------
+// 3. Orders & Dynamic Submissions
+// --------------------------------------------------------------------------
+model Order {
+  id               String          @id @default(cuid())
+  orderNumber      String          @unique // e.g., "ORD-202611-0042"
+  orderType        String          // "GOVERNMENT_SERVICE", "PRINT_XEROX", "OTHER_SERVICE"
+  customerId       String
+  customer         User            @relation("CustomerOrders", fields: [customerId], references: [id])
+  serviceId        String?
+  service          ServiceItem?    @relation(fields: [serviceId], references: [id])
+  
+  assignedStaffId  String?
+  assignedStaff    User?           @relation("AssignedStaffOrders", fields: [assignedStaffId], references: [id])
+
+  status           String          @default("SUBMITTED") 
+  // "SUBMITTED", "PAYMENT_PENDING", "PAID", "IN_REVIEW", "NEEDS_MORE_INFO", 
+  // "PROCESSING", "READY_FOR_PICKUP", "OUT_FOR_DELIVERY", "DELIVERED", "COMPLETED", "REJECTED", "CANCELLED", "REFUNDED"
+  statusHistory    String          // JSON array of { status, timestamp, updatedBy, note }
+  
+  formData         String?         // JSON string answers to formSchema
+  printConfig      String?         // For PRINT_XEROX: JSON { pages, copies, color, paperSize, sides, binding }
+  
+  subtotal         Float
+  taxAmount        Float           @default(0.0)
+  discountAmount   Float           @default(0.0)
+  totalAmount      Float
+  
+  internalNotes    String?
+  customerNotes    String?
+  
+  deliveryMethod   String          @default("DIGITAL") // "DIGITAL", "PICKUP", "HOME_DELIVERY"
+  deliveryAddress  String?
+  
+  outputExpiryAt   DateTime?       // TTL for final certificate download (e.g., 48 hours)
+  completedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  documents        OrderDocument[]
+  payments         Payment[]
+  chatMessages     ChatMessage[]
+  invoice          Invoice?
+  printJob         PrintJob?
+
+  @@index([customerId])
+  @@index([status])
+  @@index([orderNumber])
+}
+
+// --------------------------------------------------------------------------
+// 4. Ephemeral Document Management (Zero-Trust)
+// --------------------------------------------------------------------------
+model OrderDocument {
+  id             String           @id @default(cuid())
+  orderId        String
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  category       String           // "CUSTOMER_INPUT", "OPERATOR_OUTPUT", "CHAT_ATTACHMENT", "PRINT_JOB_PAYLOAD"
+  fileName       String           // Original sanitized file name
+  s3Key          String           @unique
+  fileSize       Int
+  mimeType       String
+  sha256Hash     String           // Checksum for tamper validation
+  purgeStatus    String           @default("ACTIVE") // "ACTIVE", "QUEUED_FOR_PURGE", "PERMANENTLY_PURGED", "PURGE_FAILED"
+  expiresAt      DateTime?
+  purgedAt       DateTime?
+  createdAt      DateTime         @default(now())
+
+  @@index([orderId])
+  @@index([purgeStatus])
+  @@index([expiresAt])
+}
+
+// --------------------------------------------------------------------------
+// 5. Verified Deletion & Audit Trail (Zero PII)
+// --------------------------------------------------------------------------
+model AuditLog {
+  id             String           @id @default(cuid())
+  actorUserId    String?
+  actor          User?            @relation(fields: [actorUserId], references: [id])
+  action         String           // "VIEW_DOCUMENT", "PERMANENT_PURGE", "UPDATE_ORDER", "PRINT_JOB_SENT"
+  resourceType   String           // "ORDER", "DOCUMENT", "PAYMENT"
+  resourceId     String           // Target identifier
+  metadata       String?          // JSON string: NO PII, only { orderNumber, sha256, durationMs, responseCode }
+  ipAddress      String?
+  userAgent      String?
+  timestamp      DateTime         @default(now())
+
+  @@index([action])
+  @@index([resourceId])
+  @@index([timestamp])
+}
+
+// --------------------------------------------------------------------------
+// 6. Print Queue & Local Hardware Agent
+// --------------------------------------------------------------------------
+model PrintAgentDevice {
+  id             String           @id @default(cuid())
+  ownerId        String
+  owner          User             @relation(fields: [ownerId], references: [id])
+  deviceName     String           // e.g. "Counter-1-HP-LaserJet"
+  deviceToken    String           @unique // Cryptographic bearer token
+  isOnline       Boolean          @default(false)
+  lastSeenAt     DateTime?
+  registeredAt   DateTime         @default(now())
+  printJobs      PrintJob[]
+}
+
+model PrintJob {
+  id             String           @id @default(cuid())
+  orderId        String           @unique
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  agentDeviceId  String?
+  agentDevice    PrintAgentDevice? @relation(fields: [agentDeviceId], references: [id])
+  
+  printerName    String?
+  totalPages     Int
+  totalCopies    Int
+  colorMode      String           // "BW" or "COLOR"
+  paperSize      String           // "A4", "A3", "LEGAL"
+  duplexMode     String           // "SIMPLEX" or "DUPLEX"
+  printStatus    String           @default("QUEUED") // "QUEUED", "SPOOLING", "PRINTED", "FAILED"
+  errorLog       String?
+  
+  queuedAt       DateTime         @default(now())
+  printedAt      DateTime?
+}
+
+// --------------------------------------------------------------------------
+// 7. Payments, Cash Register & Invoicing
+// --------------------------------------------------------------------------
+model Payment {
+  id                 String         @id @default(cuid())
+  orderId            String
+  order              Order          @relation(fields: [orderId], references: [id])
+  paymentMethod      String         // "RAZORPAY_UPI", "RAZORPAY_CARD", "CASH_AT_COUNTER", "SHOP_OFFLINE_UPI"
+  paymentStatus      String         @default("PENDING") // "PENDING", "AUTHORIZED", "SUCCESS", "FAILED", "REFUNDED"
+  amount             Float
+  currency           String         @default("INR")
+  gatewayTxnId       String?        @unique
+  gatewaySignature   String?
+  collectedByStaffId String?
+  notes              String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  cashBookEntry      DailyCashBook?
+
+  @@index([orderId])
+  @@index([gatewayTxnId])
+}
+
+model DailyCashBook {
+  id             String          @id @default(cuid())
+  paymentId      String?         @unique
+  payment        Payment?        @relation(fields: [paymentId], references: [id])
+  entryType      String          // "INCOME" or "EXPENSE"
+  category       String          // "SERVICE_FEE", "PRINTING", "PAPER_STOCK", "ELECTRICITY"
+  amount         Float
+  description    String
+  entryDate      DateTime        @default(now())
+  recordedById   String
+
+  @@index([entryDate])
+}
+
+model Invoice {
+  id             String          @id @default(cuid())
+  invoiceNumber  String          @unique // e.g. "INV-2026-0042"
+  orderId        String          @unique
+  order          Order           @relation(fields: [orderId], references: [id])
+  shopGstin      String?
+  shopDetails    String          // JSON: Name, Address, Phone, UPI ID
+  customerName   String
+  items          String          // JSON: Line items breakdown
+  taxAmount      Float
+  totalAmount    Float
+  issuedAt       DateTime        @default(now())
+}
+
+// --------------------------------------------------------------------------
+// 8. Per-Order Realtime Chat & Notifications
+// --------------------------------------------------------------------------
+model ChatMessage {
+  id             String          @id @default(cuid())
+  orderId        String
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User            @relation(fields: [senderId], references: [id])
+  message        String
+  hasAttachment  Boolean         @default(false)
+  attachmentKey  String?         // Subject to same auto-delete rules
+  createdAt      DateTime        @default(now())
+
+  @@index([orderId])
+}
+
+model Notification {
+  id             String          @id @default(cuid())
+  userId         String
+  user           User            @relation(fields: [userId], references: [id])
+  title          String
+  body           String
+  type           String          // "ORDER_UPDATE", "PAYMENT_CONFIRM", "PURGE_ALERT"
+  channel        String          // "IN_APP", "WHATSAPP", "SMS"
+  isRead         Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+
+  @@index([userId])
+}

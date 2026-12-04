@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js build output
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# Environment & Secrets (NEVER commit real secrets)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Local Database & Encrypted Customer Vault (DPDP Act 2023)
+prisma/*.db
+prisma/*.db-journal
+*.db
+*.sqlite
+vault_storage/
+
+# Logs & OS files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+
+# Unrelated scratch / older workspace files
+countdown timer/
+Switch_Priority_Proteus/
+create_word_doc.py
+PROJECT_REPORT_COUNTDOWN_TIMER.md
+index.html
