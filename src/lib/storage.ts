@@ -1,13 +1,17 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 
-// Local storage vault directory (zero public web server exposure)
-const VAULT_DIR = path.join(process.cwd(), "vault_storage");
+// Local storage vault directory (uses writable /tmp on Vercel serverless)
+const VAULT_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "cybersetu_vault")
+  : path.join(process.cwd(), "vault_storage");
 
-// Ensure vault directory exists
-if (!fs.existsSync(VAULT_DIR)) {
-  fs.mkdirSync(VAULT_DIR, { recursive: true });
+function ensureVaultDir() {
+  if (!fs.existsSync(VAULT_DIR)) {
+    fs.mkdirSync(VAULT_DIR, { recursive: true });
+  }
 }
 
 // Master encryption key (derived from JWT_SECRET or specific storage key)
@@ -35,6 +39,7 @@ export async function storeEncryptedFile(
   originalName: string,
   mimeType: string
 ): Promise<StoredFileMetadata> {
+  ensureVaultDir();
   // 1. Calculate SHA-256 of original content
   const sha256Hash = crypto.createHash("sha256").update(buffer).digest("hex");
 
