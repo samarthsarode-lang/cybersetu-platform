@@ -37,7 +37,7 @@ function req(method, path, body, cookie) {
 
 async function run() {
   console.log("\n=== Resend Email Verification Tests ===\n");
-  const testEmail = `dev.test.${Date.now()}@example.com`;
+  const testEmail = process.env.TEST_EMAIL || "delivered@resend.dev";
 
   const sendRes = await req("POST", "/api/auth/email/send", {
     email: testEmail,
