@@ -17,6 +17,7 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
   const [phone, setPhone] = useState("");
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [providerMsg, setProviderMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -53,6 +54,7 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
       if (!res.ok) throw new Error(data.error || "Failed to send verification email");
 
       setEmail(trimmed);
+      setChallengeToken(data.challengeToken || null);
       setProviderMsg(data.message || null);
       if (data.devOtp) {
         setDevOtpHint(data.devOtp);
@@ -115,7 +117,7 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
         authMethod === "email" ? "/api/auth/email/verify" : "/api/auth/otp/verify";
       const payload =
         authMethod === "email"
-          ? { email, code: otp, fullName }
+          ? { email, code: otp, fullName, challengeToken }
           : { phone, code: otp, fullName };
 
       const res = await fetch(endpoint, {

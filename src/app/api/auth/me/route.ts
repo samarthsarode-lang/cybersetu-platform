@@ -9,18 +9,30 @@ export async function GET() {
       return NextResponse.json({ authenticated: false, user: null });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        phone: true,
-        fullName: true,
-        email: true,
-        role: true,
-        language: true,
-        createdAt: true,
-      },
-    });
+    let user = null;
+    try {
+      user = await prisma.user.findUnique({
+        where: { id: session.userId },
+        select: {
+          id: true,
+          phone: true,
+          fullName: true,
+          email: true,
+          role: true,
+          language: true,
+          createdAt: true,
+        },
+      });
+    } catch {
+      user = {
+        id: session.userId,
+        phone: session.phone || null,
+        fullName: session.fullName || null,
+        email: session.email || null,
+        role: session.role,
+        language: "en",
+      };
+    }
 
     if (!user) {
       return NextResponse.json({ authenticated: false, user: null });

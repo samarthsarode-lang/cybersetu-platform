@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendVerificationEmail } from "@/lib/email";
+import { SignJWT } from "jose";
 import crypto from "crypto";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const JWT_SECRET = new TextEncoder().encode(
+  process.env.JWT_SECRET || "cybersetu_production_grade_jwt_secret_key_super_secure_32chars"
+);
 
 export async function POST(request: Request) {
   try {
@@ -20,15 +24,27 @@ export async function POST(request: Request) {
 
     const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
     const codeHash = crypto.createHash("sha256").update(rawOtp).digest("hex");
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    await prisma.otpVerification.create({
-      data: {
-        email: cleanedEmail,
-        codeHash,
-        expiresAt,
-      },
-    });
+    // Best-effort DB persistence (works locally; skipped gracefully if Vercel has no DB yet)
+    try {
+      await prisma.otpVerification.create({
+        data: {
+          email: cleanedEmail,
+          codeHash,
+          expiresAt,
+        },
+      });
+    } catch (dbErr) {
+      console.warn("OTP DB store skipped (using signed challengeToken):", (dbErr as any)?.message);
+    }
+
+    // Signed stateless challenge token (works on Vercel serverless even without DB)
+    const challengeToken = await new SignJWT({ email: cleanedEmail, codeHash })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(JWT_SECRET);
 
     const emailResult = await sendVerificationEmail({
       to: cleanedEmail,
@@ -46,10 +62,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       provider: emailResult.provider,
+      challengeToken,
       message:
         emailResult.provider === "resend"
           ? "Verification code sent to your email via Resend"
-          : "Verification code generated (dev console fallback — add RESEND_API_KEY for live emails)",
+          : "Verification code generated (dev console fallback)",
       devOtp:
         emailResult.provider === "dev-console" && process.env.ENABLE_DEV_OTP_AUTOFILL === "true"
           ? rawOtp
