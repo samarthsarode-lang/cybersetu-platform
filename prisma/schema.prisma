@@ -12,10 +12,11 @@ generator client {
 // --------------------------------------------------------------------------
 model User {
   id             String          @id @default(cuid())
-  phone          String          @unique
+  phone          String?         @unique
   phoneVerified  Boolean         @default(false)
   fullName       String?
   email          String?         @unique
+  emailVerified  Boolean         @default(false)
   role           String          @default("CUSTOMER") // "CUSTOMER", "OPERATOR", "ADMIN"
   isActive       Boolean         @default(true)
   language       String          @default("en") // "en", "mr", "hi"
@@ -30,18 +31,21 @@ model User {
   notifications  Notification[]
 
   @@index([phone])
+  @@index([email])
   @@index([role])
 }
 
 model OtpVerification {
   id        String   @id @default(cuid())
-  phone     String
+  phone     String?
+  email     String?
   codeHash  String
   attempts  Int      @default(0)
   expiresAt DateTime
   createdAt DateTime @default(now())
 
   @@index([phone])
+  @@index([email])
 }
 
 // --------------------------------------------------------------------------

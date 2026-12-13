@@ -126,8 +126,8 @@ export function Navbar() {
                     <div className="w-6 h-6 rounded-full bg-orange-600 text-white flex items-center justify-center font-bold text-[11px]">
                       {user.fullName ? user.fullName[0].toUpperCase() : "U"}
                     </div>
-                    <span className="text-xs font-semibold text-[#0f223d] max-w-[120px] truncate">
-                      {user.fullName || `+91 ${user.phone}`}
+                    <span className="text-xs font-semibold text-[#0f223d] max-w-[140px] truncate">
+                      {user.fullName || (user as any).email || `+91 ${user.phone}`}
                     </span>
                     <span className="text-[9px] font-bold px-1.5 py-0.2 rounded uppercase bg-orange-50 text-orange-700 border border-orange-200">
                       {user.role}

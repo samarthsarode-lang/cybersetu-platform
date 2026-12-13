@@ -10,7 +10,8 @@ export const AUTH_COOKIE_NAME = "cybersetu_token";
 
 export interface SessionPayload {
   userId: string;
-  phone: string;
+  phone?: string | null;
+  email?: string | null;
   role: UserRole;
   fullName?: string | null;
 }

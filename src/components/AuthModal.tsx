@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, Smartphone, KeyRound, ShieldAlert, CheckCircle2, ArrowRight } from "lucide-react";
+import { X, Mail, Smartphone, ShieldAlert, CheckCircle2, ArrowRight } from "lucide-react";
 import { CyberSetuLogo } from "./CyberSetuLogo";
 
 interface AuthModalProps {
@@ -11,17 +11,64 @@ interface AuthModalProps {
 }
 
 export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
-  const [step, setStep] = useState<"phone" | "otp">("phone");
+  const [authMethod, setAuthMethod] = useState<"email" | "phone">("email");
+  const [step, setStep] = useState<"input" | "otp">("input");
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [fullName, setFullName] = useState("");
   const [otp, setOtp] = useState("");
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [providerMsg, setProviderMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSendOtp = async (targetPhone?: string) => {
+  const switchMethod = (method: "email" | "phone") => {
+    setAuthMethod(method);
+    setStep("input");
+    setOtp("");
+    setDevOtpHint(null);
+    setProviderMsg(null);
+    setError(null);
+  };
+
+  const handleSendEmailOtp = async () => {
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setError("Please enter a valid email address");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setDevOtpHint(null);
+    try {
+      const res = await fetch("/api/auth/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmed, fullName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to send verification email");
+
+      setEmail(trimmed);
+      setProviderMsg(data.message || null);
+      if (data.devOtp) {
+        setDevOtpHint(data.devOtp);
+        setOtp(data.devOtp);
+      } else {
+        setOtp("");
+      }
+      setStep("otp");
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendPhoneOtp = async (targetPhone?: string) => {
     const phoneToUse = targetPhone || phone;
     if (!phoneToUse || phoneToUse.replace(/\D/g, "").length !== 10) {
       setError("Please enter a valid 10-digit mobile number");
@@ -30,6 +77,7 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
 
     setLoading(true);
     setError(null);
+    setDevOtpHint(null);
     try {
       const res = await fetch("/api/auth/otp/send", {
         method: "POST",
@@ -42,7 +90,9 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
       setPhone(phoneToUse);
       if (data.devOtp) {
         setDevOtpHint(data.devOtp);
-        setOtp(data.devOtp); // Auto-fill for quick testing in dev
+        setOtp(data.devOtp);
+      } else {
+        setOtp("");
       }
       setStep("otp");
     } catch (err: any) {
@@ -54,20 +104,27 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
 
   const handleVerifyOtp = async () => {
     if (!otp || otp.trim().length < 4) {
-      setError("Please enter the 6-digit OTP");
+      setError("Please enter the 6-digit verification code");
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/otp/verify", {
+      const endpoint =
+        authMethod === "email" ? "/api/auth/email/verify" : "/api/auth/otp/verify";
+      const payload =
+        authMethod === "email"
+          ? { email, code: otp, fullName }
+          : { phone, code: otp, fullName };
+
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code: otp, fullName }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Invalid OTP code");
+      if (!res.ok) throw new Error(data.error || "Invalid verification code");
 
       onSuccess();
       onClose();
@@ -79,8 +136,9 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
   };
 
   const handleQuickLogin = (quickPhone: string) => {
+    setAuthMethod("phone");
     setPhone(quickPhone);
-    handleSendOtp(quickPhone);
+    handleSendPhoneOtp(quickPhone);
   };
 
   return (
@@ -93,19 +151,55 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
           <X className="w-5 h-5" />
         </button>
 
-        <div className="text-center mb-6">
+        <div className="text-center mb-5">
           <div className="flex justify-center mb-3">
             <CyberSetuLogo size="lg" showTagline={true} />
           </div>
           <h2 className="text-xl font-bold text-slate-900">
-            {step === "phone" ? "Sign in to CyberSetu" : "Verify Mobile OTP"}
+            {step === "input"
+              ? "Sign in / Sign up to CyberSetu"
+              : authMethod === "email"
+              ? "Verify Your Email"
+              : "Verify Mobile OTP"}
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            {step === "phone"
-              ? "Access government services, track certificates and remote printing"
+            {step === "input"
+              ? "Verify via Resend Email OTP or Indian Mobile OTP"
+              : authMethod === "email"
+              ? `Enter the 6-digit code sent to ${email}`
               : `Enter the verification code sent to +91 ${phone}`}
           </p>
         </div>
+
+        {/* Auth Method Toggle */}
+        {step === "input" && (
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl mb-4">
+            <button
+              type="button"
+              onClick={() => switchMethod("email")}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                authMethod === "email"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5 text-orange-600" />
+              Email (Resend)
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMethod("phone")}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                authMethod === "phone"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5 text-blue-600" />
+              Mobile OTP
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
@@ -114,7 +208,7 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
           </div>
         )}
 
-        {step === "phone" ? (
+        {step === "input" ? (
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
@@ -125,37 +219,65 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
                 placeholder="e.g. Ramesh Kadam"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                Mobile Number
-              </label>
-              <div className="flex">
-                <span className="inline-flex items-center px-3.5 bg-slate-100 border border-r-0 border-slate-200 rounded-l-xl text-sm font-medium text-slate-600">
-                  +91
-                </span>
-                <input
-                  type="tel"
-                  maxLength={10}
-                  placeholder="98765 43210"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-r-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                />
-              </div>
-            </div>
+            {authMethod === "email" ? (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  />
+                </div>
 
-            <button
-              onClick={() => handleSendOtp()}
-              disabled={loading || phone.length !== 10}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-medium text-sm rounded-xl shadow-lg shadow-blue-500/20 transition-all flex items-center justify-center gap-2"
-            >
-              {loading ? "Sending OTP..." : "Get OTP Verification Code"}
-              <ArrowRight className="w-4 h-4" />
-            </button>
+                <button
+                  onClick={handleSendEmailOtp}
+                  disabled={loading || !email.includes("@")}
+                  className="w-full py-3 bg-[#0f223d] hover:bg-[#163156] disabled:bg-slate-300 text-white font-semibold text-sm rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
+                >
+                  {loading ? "Sending Verification Email..." : "Send Email Verification Code"}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Mobile Number
+                  </label>
+                  <div className="flex">
+                    <span className="inline-flex items-center px-3.5 bg-slate-100 border border-r-0 border-slate-200 rounded-l-xl text-sm font-medium text-slate-600">
+                      +91
+                    </span>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      placeholder="98765 43210"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-r-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => handleSendPhoneOtp()}
+                  disabled={loading || phone.length !== 10}
+                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-medium text-sm rounded-xl shadow-lg shadow-blue-500/20 transition-all flex items-center justify-center gap-2"
+                >
+                  {loading ? "Sending OTP..." : "Get OTP Verification Code"}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
 
             {/* Quick Testing Dev Chips */}
             <div className="pt-4 border-t border-slate-100">
@@ -192,18 +314,26 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
           </div>
         ) : (
           <div className="space-y-4">
+            {providerMsg && !devOtpHint && (
+              <div className="p-3 bg-blue-50 border border-blue-200 text-blue-800 text-xs rounded-xl flex items-center gap-2">
+                <Mail className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>{providerMsg}</span>
+              </div>
+            )}
+
             {devOtpHint && (
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>
-                  <strong>Dev Auto-fill:</strong> Code is <span className="font-mono font-bold">{devOtpHint}</span>
+                  <strong>Dev Auto-fill:</strong> Code is{" "}
+                  <span className="font-mono font-bold">{devOtpHint}</span>
                 </span>
               </div>
             )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                Enter 6-Digit OTP
+                Enter 6-Digit Verification Code
               </label>
               <input
                 type="text"
@@ -211,7 +341,7 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
                 placeholder="123456"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
-                className="w-full text-center tracking-[0.5em] text-xl font-bold py-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                className="w-full text-center tracking-[0.5em] text-xl font-bold py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 font-mono"
               />
             </div>
 
@@ -225,12 +355,12 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
 
             <button
               onClick={() => {
-                setStep("phone");
+                setStep("input");
                 setError(null);
               }}
               className="w-full text-center text-xs text-slate-500 hover:text-slate-800 font-medium py-1"
             >
-              ← Change Mobile Number
+              ← Change {authMethod === "email" ? "Email Address" : "Mobile Number"}
             </button>
           </div>
         )}
